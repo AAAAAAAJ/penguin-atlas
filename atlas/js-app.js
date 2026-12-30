@@ -106,11 +106,78 @@ function navItems(){
 }
 const currentNav=()=>({wall:'home',materials:'studio',model:'studio',photo:'photos',plate:'art',walk:'habitats'}[page]||page);
 function navigation(mobile=false){
- return navItems().map(([key,zh,en,icon])=>`<a href="#${key}" ${key===currentNav()?'aria-current="page"':''}>${mobile?I(icon,19):key==='booth'?I(icon,16):''}${t(zh,en)}</a>`).join('')
+ return navItems().map(([key,zh,en,icon])=>{
+  const title=t(zh,en),current=key===currentNav()?'aria-current="page"':'';
+  const pictogram=mobile?I(icon,19):key==='booth'?I(icon,16):'';
+  const text=!mobile&&key==='booth'?t('<span class="nav-prefix">企鹅</span>照相馆','<span class="nav-prefix">Photo </span>booth'):title;
+  return `<a href="#${key}" ${current} aria-label="${title}">${pictogram}<span>${text}</span></a>`;
+ }).join('');
 }
+// Keep the nine main sections usable even inside a narrow split view.
+// The full menu remains a shortcut for jumping to any offscreen section.
+let clearSections;
+function sections(){
+ const edge=(name,icon,label)=>`<button class="section-step ${name}" type="button" aria-label="${label}" aria-controls="atlas-sections">${I(icon,16)}</button>`;
+ return `<div class="section-rail">
+  ${edge('section-prev','prev',t('向左浏览栏目','Scroll sections left'))}
+  <nav class="navlinks" id="atlas-sections" aria-label="${t('主导航','Main')}">${navigation()}</nav>
+  ${edge('section-next','next',t('向右浏览栏目','Scroll sections right'))}
+ </div>`;
+}
+function wireSections(){
+ clearSections?.();
+ if(mast.hidden)return;
+ const rail=$('.section-rail',mast),track=$('.navlinks',rail);
+ const prev=$('.section-prev',rail),next=$('.section-next',rail);
+ const links=$$('a',track);
+ function limits(){
+  prev.disabled=track.scrollLeft<1;
+  next.disabled=track.scrollLeft+track.clientWidth>=track.scrollWidth-1;
+ }
+ function reveal(link,center){
+  if(!link)return;
+  const box=track.getBoundingClientRect(),b=link.getBoundingClientRect();
+  if(center||b.left<box.left-.5||b.right>box.right+.5){
+   const slots=Number(getComputedStyle(rail).getPropertyValue('--slots'));
+   const delta=slots?-Math.floor((slots-1)/2)*b.width:(b.width-box.width)/2;
+   track.scrollLeft+=b.left-box.left+delta;
+  }
+ }
+ function fit(){
+  if(!rail.isConnected)return;
+  rail.classList.toggle('scrollable',innerWidth<=660||track.scrollWidth>rail.clientWidth+1);
+  reveal(track.contains(document.activeElement)?document.activeElement:$('[aria-current]',track),true);
+  limits();
+ }
+ function scroll(direction){
+  track.scrollBy({left:direction*Math.max(track.clientWidth*.72,135),behavior:smooth()});
+ }
+ prev.onclick=()=>scroll(-1);next.onclick=()=>scroll(1);
+ track.onscroll=limits;
+ track.onfocusin=e=>reveal(e.target.closest('a'),false);
+ track.onkeydown=e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  const i=links.indexOf(e.target);
+  if(i===-1)return;
+  const j={ArrowLeft:wrap(i-1,links.length),ArrowRight:wrap(i+1,links.length),Home:0,End:links.length-1}[e.key];
+  if(j===undefined)return;
+  e.preventDefault();e.stopPropagation();
+  links[j].focus({preventScroll:true});reveal(links[j],false);
+ };
+ const observer=new ResizeObserver(fit);
+ observer.observe(rail);
+ document.fonts.ready.then(fit);
+ fit();
+ clearSections=()=>observer.disconnect();
+}
+function markScroll(){mast.classList.toggle('raised',scrollY>2)}
+window.addEventListener('scroll',markScroll,{passive:true});
+
+
 function head(){
  document.documentElement.lang=t('zh-CN','en');document.documentElement.dataset.theme='daylight';
- mast.innerHTML=`<div class="wrap navbar"><div class="identity">${logo()}<button type="button" class="switch" aria-label="${t('切换图鉴与素材库','Switch field guides')}" aria-haspopup="dialog" title="${t('切换图鉴','Switch guides')}" data-do="switch"><span>${t('切换','')}</span>${I('swap',16)}</button></div><nav class="navlinks" aria-label="${t('主导航','Main')}">${navigation()}</nav><div class="toptools">${iconBtn('search',t('搜索企鹅','Search'),'search','tool')}${pill(t('中','EN'),'language','globe','tool lang','aria-label="'+t('语言','Language')+'"')}${H('walk/ice',t('极地漫游','360° tour'),'vr','btn primary tour')}${iconBtn('menu',t('目录','Menu'),'menu','tool burger')}</div></div>`;
+ mast.innerHTML=`<div class="wrap navbar"><div class="identity">${logo()}<button type="button" class="switch" aria-label="${t('切换图鉴与素材库','Switch field guides')}" aria-haspopup="dialog" title="${t('切换图鉴','Switch guides')}" data-do="switch"><span>${t('切换','')}</span>${I('swap',16)}</button></div>${sections()}<div class="toptools">${iconBtn('search',t('搜索企鹅','Search'),'search','tool')}${pill(t('中','EN'),'language','globe','tool lang','aria-label="'+t('语言','Language')+'"')}${H('walk/ice',t('极地漫游','360° tour'),'vr','btn primary tour')}${iconBtn('menu',t('目录','Menu'),'menu','tool burger')}</div></div>`;
+ wireSections();markScroll();
  footer.innerHTML=`<div class="wrap footbar">${logo()}<span class="footText">${t('从南极海冰到赤道群岛，认识 6 属 19 种企鹅。','19 species in 6 genera, from Antarctic ice to the equator.')}</span><button class="plain" data-do="sources">${I('book',16)}${t('图版与来源','About & sources')}</button>${iconBtn('up',t('回到顶部','Back to top'),'top')}</div>`;
 }
 function switchGuide(){
@@ -1919,7 +1986,7 @@ function movePortrait(step){
  const path=(page==='wall'?'wall/family/':'home/')+p.id;
  try{history.replaceState(history.state,'','#'+path)}catch{navigate(path);return}
  renderPage(true);
- if(window.scrollY>mast.offsetHeight+10)window.scrollTo({top:mast.offsetHeight,behavior:'instant'});
+ if(window.scrollY>10)window.scrollTo({top:0,behavior:'instant'});
  if(key&&key.startsWith('scene'))$('[data-do="'+key+'"]')?.focus({preventScroll:true});
 }
 
